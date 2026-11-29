@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Textile Master Calculator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Textile Master Calculator: production, yarn and fabric calculators for the textile factory floor.">
+<meta name="theme-color" content="#0B1F3A">
+<meta name="color-scheme" content="light">
+
+<!-- Add to Home Screen (Android + iPhone/iPad) -->
+<meta name="application-name" content="Textile Calc">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Textile Calc">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B1F3A'/%3E%3Cpath d='M14 16l9 14 9-14M32 16l9 14 9-14M14 36l9 14 9-14M32 36l9 14 9-14' fill='none' stroke='%23FFC400' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700;800&family=Barlow+Semi+Condensed:wght@700;800&display=swap" rel="stylesheet">
+
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>
+  // Tailwind settings: the colours and fonts used across the whole app.
+  if (typeof tailwind !== 'undefined') tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['Barlow', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+          cond: ['"Barlow Semi Condensed"', 'Barlow', 'system-ui', 'sans-serif']
+        },
+        colors: {
+          ink:    '#0B1F3A',  // deep navy: text and dark bars
+          ink2:   '#16315A',
+          signal: '#FFC400',  // safety yellow: results and the active department
+          cream:  '#FFF6D6',  // input boxes (same cream as the Excel file)
+          paper:  '#F1F3F7',  // page background
+          line:   '#C5CDD9'   // borders
+        }
+      }
+    }
+  };
+  // If the styles could not load (no internet), say so instead of showing a broken page.
+  window.addEventListener('DOMContentLoaded', function () {
+    if (typeof tailwind === 'undefined') {
+      document.body.insertAdjacentHTML('afterbegin',
+        '<p style="margin:0;background:#FFC400;padding:14px;font:700 17px sans-serif;color:#0B1F3A">' +
+        'No internet connection: the design could not load. Connect and refresh the page.</p>');
+    }
+  });
+</script>
+
+<style>
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; min-height: 100vh; }
+  * { -webkit-tap-highlight-color: transparent; }
+  a, button, select, input, summary { touch-action: manipulation; }
+  .tnum { font-variant-numeric: tabular-nums; }
+
+  /* Keeps content clear of the phone notch / home bar */
+  .pt-safe { padding-top: env(safe-area-inset-top, 0px); }
+  .pb-safe { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 32px); }
+  .px-safe { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+  :focus-visible { outline: 3px solid #1D4ED8; outline-offset: 2px; }
+  .on-dark:focus-visible { outline-color: #FFC400; }
+
+  /* Input box: the whole box lights up while typing */
+  .field-box { background: #FFF6D6; border: 2px solid #0B1F3A; border-radius: 14px; display: flex; align-items: center; }
+  .field-box:focus-within { border-color: #1D4ED8; box-shadow: 0 0 0 4px rgba(29, 78, 216, .28); }
+  .field-box input, .field-box select { outline: none; }
+  .field-box select {
+    -webkit-appearance: none; appearance: none; width: 100%; background-color: transparent; border: 0;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230B1F3A' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 14px center; background-size: 22px; padding-right: 48px;
+  }
+  .press { transition: transform .08s ease; }
+  .press:active { transform: scale(.98); }
+  summary { cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+
+<body class="bg-paper font-sans text-ink antialiased">
+<div id="app"></div>
+
+<script>
+/* =========================================================================
+   TEXTILE MASTER CALCULATOR  -  how this file is organised (top to bottom)
+
+   PART 0  Home-screen icon + manifest   (lets people "Add to Home Screen")
+   PART 1  Small helper functions
+   PART 2  Knitting calculators          (formulas from Knitting_Calculators.xlsx)
+   PART 3  Department list               <-- ADD NEW CALCULATORS HERE
+   PART 4  The app engine                (screens, typing, results: no need to edit)
+
+   HOW TO ADD A CALCULATOR TO ANOTHER DEPARTMENT (e.g. Dyeing)
+   1. In PART 2, copy any calculator below as a starting point and rename it.
+      Every calculator has:
+        id, title, desc (one line for the list), intro (sentence under the title),
+        sections -> fields (the boxes people type in), compute(v) (the maths), formula.
+   2. Put it inside the department's  calculators: [ ... ]  list in PART 3.
+   3. That's all. A department with calculators opens as a list automatically;
+      a department with an empty list shows the "Coming soon" screen.
+   ========================================================================= */
+
+
+/* =========================================================================
+   PART 0  -  ICON + MANIFEST (Add to Home Screen)
+   ========================================================================= */
+(function setupHomeScreenApp() {
+  try {
+    function drawIcon(size) {
+      var c = document.createElement('canvas');
+      c.width = c.height = size;
+      var g = c.getContext('2d');
+      g.fillStyle = '#0B1F3A';
+      g.fillRect(0, 0, size, size);
+      g.strokeStyle = '#FFC400';
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.lineWidth = size * 0.055;
+      var cols = 3, rows = 4;
+      var x0 = size * 0.22, y0 = size * 0.2, cw = size * 0.56 / cols, rh = size * 0.6 / rows;
+      for (var r = 0; r < rows; r++) {
+        for (var k = 0; k < cols; k++) {
+          var cx = x0 + cw * (k + 0.5);
+          var top = y0 + rh * r + rh * 0.1;
+          var bottom = y0 + rh * (r + 1) - rh * 0.05;
+          g.beginPath();
+          g.moveTo(cx - cw * 0.38, top);
+          g.lineTo(cx, bottom);
+          g.lineTo(cx + cw * 0.38, top);
+          g.stroke();
+        }
+      }
+      return c.toDataURL('image/png');
+    }
+
+    var icon180 = drawIcon(180), icon192 = drawIcon(192), icon512 = drawIcon(512);
+
+    var apple = document.createElement('link');
+    apple.rel = 'apple-touch-icon';
+    apple.href = icon180;
+    document.head.appendChild(apple);
+
+    // The manifest is built here so the whole app can stay in ONE file.
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      var manifest = {
+        name: 'Textile Master Calculator',
+        short_name: 'Textile Calc',
+        description: 'Production, yarn and fabric calculators for the textile factory floor.',
+        start_url: location.href.split('#')[0],
+        display: 'standalone',
+        orientation: 'portrait',
+        background_color: '#0B1F3A',
+        theme_color: '#0B1F3A',
+        icons: [
+          { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+        ]
+      };
+      var blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+      var link = document.createElement('link');
+      link.rel = 'manifest';
+      link.href = URL.createObjectURL(blob);
+      document.head.appendChild(link);
+    }
+  } catch (err) { /* the app still works without the icon */ }
+})();
+
+
+/* =========================================================================
+   PART 1  -  HELPERS
+   ========================================================================= */
+
+// Turns what was typed into a number. Empty or invalid -> null (same as an empty Excel cell).
+const num = (raw) => {
+  if (raw === null || raw === undefined) return null;
+  const s = String(raw).trim();
+  if (s === '' || s === '.') return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+};
+
+// Needle number is worked out from Dia and Gauge:  needles = Dia x Gauge x 3.1416 (whole needles).
+const cylinderNeedles = (dia, gauge) => (pos(dia) && pos(gauge)) ? Math.round(dia * gauge * 3.1416) : null;
+const DIA   = (def) => F('dia', 'Machine diameter (Dia)', 'Diameter of the machine in inches', def, { unit: 'inch' });
+const GAUGE = (def) => F('gauge', 'Gauge (G)', 'Needles per inch', def, { unit: 'gauge' });
+
+// "pos(x)" = a real number bigger than 0 (same as Excel's COUNTIF(cell,">0")).
+const pos = (x) => x !== null && x !== undefined && x > 0;
+
+// Formats a result for the screen. d = number of decimals, or 'auto' for plain numbers.
+function fmt(x, d) {
+  if (x === null || x === undefined || !Number.isFinite(x)) return '\u2014';
+  const opts = (d === undefined || d === 'auto')
+    ? { maximumFractionDigits: 4 }
+    : { minimumFractionDigits: d, maximumFractionDigits: d };
+  return x.toLocaleString('en-US', opts);
+}
+
+// Shortcut for describing an input box.
+//   key = short internal name, label = text above the box, hint = small grey help text,
+//   def = starting value, extra = { unit:'mm', ph:'placeholder', clears:'otherKey', ... }
+const F = (key, label, hint, def, extra = {}) => ({
+  key, label, hint, def: (def === undefined || def === null) ? '' : String(def), kind: 'num', ...extra
+});
+
+// Shortcut for a pick-from-a-list box.
+const PICK = (key, label, hint, options, def) => ({
+  key, label, hint, def: def || options[0], kind: 'select', options
+});
+
+// Binder yarn can be typed as Ne OR as Denier (never both). Denier is changed to Ne with 5315 / Denier.
+function binderNe(ne, den) {
+  if (ne !== null && den !== null) return { value: null, both: true };
+  if (pos(ne)) return { value: ne, both: false };
+  if (pos(den)) return { value: 5315 / den, both: false };
+  return { value: null, both: false };
+}
+
+// Knit / Binder / Loop "factors" (SL / Ne). Used by Fleece Production and Fleece Yarn Allocation.
+function fleeceFactors(v, bn) {
+  if (!(pos(v.kNe) && pos(v.kSl) && pos(v.bSl) && pos(v.lNe) && pos(v.lSl)) || bn.value === null) return null;
+  const fk = v.kSl / v.kNe, fb = v.bSl / bn.value, fl = v.lSl / v.lNe;
+  return { fk, fb, fl, sum: fk + fb + fl };
+}
+
+const BINDER_WARNING = 'WARNING: Binder has both Ne and Denier. Clear one box.';
+
+
+/* =========================================================================
+   PART 2  -  KNITTING CALCULATORS  (10)
+   ========================================================================= */
+
+// ---- 1. Count Conversion ----------------------------------------------------
+// Every system is converted to Ne first, then from Ne into all the others.
+const COUNT_SYSTEMS = [
+  { name: 'Denier (D)',          means: 'grams per 9,000 metres',  bigger: 'thicker yarn', toNe: x => 5315 / x,          fromNe: ne => 5315 / ne },
+  { name: 'Decitex (dtex)',      means: 'grams per 10,000 metres', bigger: 'thicker yarn', toNe: x => 5905 / x,          fromNe: ne => 5905 / ne },
+  { name: 'Tex',                 means: 'grams per kilometre',     bigger: 'thicker yarn', toNe: x => 590.5 / x,         fromNe: ne => 590.5 / ne },
+  { name: 'Metric (Nm)',         means: 'km of yarn per kg',       bigger: 'finer yarn',   toNe: x => x * 0.5905,        fromNe: ne => ne / 0.5905 },
+  { name: 'English Cotton (Ne)', means: '840-yard lengths per lb', bigger: 'finer yarn',   toNe: x => x,                 fromNe: ne => ne },
+  { name: 'Woollen (Yorkshire)', means: '256-yard lengths per lb', bigger: 'finer yarn',   toNe: x => x * 256 / 840,     fromNe: ne => ne * 840 / 256 },
+  { name: 'Worsted',             means: '560-yard lengths per lb', bigger: 'finer yarn',   toNe: x => x * 560 / 840,     fromNe: ne => ne * 840 / 560 },
+  { name: 'Dewsbury',            means: 'yards per ounce',         bigger: 'finer yarn',   toNe: x => x / 52.5,          fromNe: ne => ne * 840 / 16 },
+  { name: 'Linen (wet-spun)',    means: '300-yard lengths per lb', bigger: 'finer yarn',   toNe: x => x * 300 / 840,     fromNe: ne => ne * 840 / 300 },
+  { name: 'Jute',                means: 'lb per 14,400 yards',     bigger: 'thicker yarn', toNe: x => 14400 / 840 / x,   fromNe: ne => 14400 / 840 / ne }
+];
+
+const countConversion = {
+  id: 'count',
+  title: 'Count Conversion',
+  desc: 'Change a yarn count between Ne, Denier, Tex, Metric and 6 other systems.',
+  intro: 'Pick the count system you have, type the number, and see it in every other system.',
+  sections: [{
+    title: null,
+    fields: [
+      PICK('system', 'I have my count in', null, COUNT_SYSTEMS.map(s => s.name), 'English Cotton (Ne)'),
+      F('count', 'The number is', null, 40)
+    ]
+  }],
+  compute(v) {
+    const x = v.count;
+    const sys = COUNT_SYSTEMS.find(s => s.name === v.system);
+    let level = 'ready', message = 'Ready';
+    if (x === null) { level = 'wait'; message = 'Type a number in the box'; }
+    else if (x <= 0) { level = 'warn'; message = 'Number must be bigger than 0'; }
+    const ne = (level === 'ready' && sys) ? sys.toNe(x) : null;
+    return {
+      level, message,
+      title: 'English Cotton (Ne) equivalent',
+      main: { value: ne, d: 3, unit: 'Ne' },
+      table: {
+        title: 'Same yarn in every count system',
+        head: ['Yarn count system', 'Result'],
+        rows: COUNT_SYSTEMS.map(s => ({
+          hl: s.name === v.system,
+          cells: [
+            { t: s.name, s: `${s.means} \u2022 bigger number = ${s.bigger}` },
+            ne === null ? '\u2014' : fmt(s.fromNe(ne), 3)
+          ]
+        }))
+      }
+    };
+  },
+  formula: 'Standard constants used: Tex = 590.5 / Ne, Denier = 5315 / Ne, Decitex = 5905 / Ne, Nm = Ne / 0.5905, 1 lb = 16 oz. The highlighted row is the count you typed in.'
+};
+
+// ---- 2-5. Production calculators (S-J, 1x1 Rib, 2x1 Rib, Interlock) ---------
+// They all use the same maths. Only the needle factor changes:
+// S-J and 1x1 rib = 1, 2x1 rib = 2/3, interlock = 1/2.
+function productionCalculator(o) {
+  return {
+    id: o.id,
+    title: o.title,
+    desc: o.desc,
+    intro: o.intro,
+    sections: [{
+      title: null,
+      fields: [
+        DIA(o.def.dia),
+        GAUGE(o.def.gauge),
+        F('f',   'Feeder number (F)', 'Number of feeders running on the machine', o.def.f),
+        F('rpm', 'Machine speed (RPM)', 'Cylinder revolutions per minute', o.def.rpm, { unit: 'rpm' }),
+        F('ne',  'Yarn count (Ne)', 'English cotton count of the yarn', o.def.ne),
+        F('sl',  'Stitch length (SL) in mm', 'Yarn length used in one loop, in mm', o.def.sl, { unit: 'mm' }),
+        F('eff', 'Efficiency (%)', 'Default 90. Type another number to change it', 90, { unit: '%' }),
+        F('hrs', 'Running time (hours)', 'Default 8 hours. Type another to change it', 8, { unit: 'hours' })
+      ]
+    }],
+    compute(v) {
+      const eff = pos(v.eff) ? v.eff : 90;     // empty or 0 -> use the default
+      const hrs = pos(v.hrs) ? v.hrs : 8;
+      const cyl = cylinderNeedles(v.dia, v.gauge);
+      const n = cyl === null ? null : Math.round(cyl * o.totalMult);        // total needles used in the formula
+      const ready = [n, v.f, v.rpm, v.ne, v.sl].every(pos);
+      const kg = ready
+        ? n * o.factor * v.sl * v.f * v.rpm * 60 * hrs * 1.094 * (eff / 100) / (1000 * v.ne * 840 * 2.2046)
+        : null;
+      const rows = [
+        { label: 'Production per hour (kg)', value: kg === null ? null : kg / hrs, d: 2 },
+        { label: 'Efficiency used (%)', value: eff, d: 'auto' },
+        { label: 'Running time used (hours)', value: hrs, d: 'auto' }
+      ];
+      rows.push({ label: 'Needles in the cylinder (Dia x Gauge x 3.1416)', value: cyl, d: 0 });
+      if (o.totalMult !== 1) rows.push({ label: 'Total needles (cylinder + dial)', value: n, d: 0 });
+      if (o.workingLabel) rows.push({ label: o.workingLabel, value: n === null ? null : n * o.factor, d: 0 });
+      return {
+        level: ready ? 'ready' : 'wait',
+        message: ready ? 'Ready' : 'Fill the first six boxes to see the answer',
+        title: `Fabric produced in ${hrs} ${hrs === 1 ? 'hour' : 'hours'}`,
+        main: { value: kg, d: 2, unit: 'kg' },
+        rows
+      };
+    },
+    formula: o.formula
+  };
+}
+
+const sjProduction = productionCalculator({
+  id: 'sj', title: 'S-J Production', factor: 1,
+  desc: 'How many kg of single jersey fabric a machine makes in a shift.',
+  intro: 'How many kg of single jersey fabric will the machine make?',
+  totalMult: 1,
+  def: { dia: 34, gauge: 24, f: 108, rpm: 25, ne: 22, sl: 2.96 },
+  formula: 'Needle number N = Dia x Gauge x 3.1416. Production (kg) = N x SL x F x RPM x 60 x Hours x 1.094 x Efficiency / (1000 x Ne x 840 x 2.2046)'
+});
+
+const rib11Production = productionCalculator({
+  id: 'rib11', title: '1x1 Rib Production', factor: 1,
+  desc: 'How many kg of 1x1 rib fabric a machine makes in a shift.',
+  intro: 'How many kg of 1x1 rib fabric will the machine make?',
+  totalMult: 2,
+  def: { dia: 34, gauge: 18, f: 70, rpm: 16, ne: 20, sl: 2.8 },
+  formula: 'Cylinder needles = Dia x Gauge x 3.1416. In 1x1 rib the dial has the same number, so N (cylinder + dial) = 2 x cylinder needles. Production (kg) = N x SL x F x RPM x 60 x Hours x 1.094 x Efficiency / (1000 x Ne x 840 x 2.2046). (Rib: N is the combined needles of cylinder and dial.)'
+});
+
+const rib21Production = productionCalculator({
+  id: 'rib21', title: '2x1 Rib Production', factor: 2 / 3, workingLabel: 'Working needles (2/3 of total)',
+  desc: 'How many kg of 2x1 rib fabric a machine makes in a shift.',
+  intro: 'How many kg of 2x1 rib fabric will the machine make?',
+  totalMult: 1.5,
+  def: { dia: 36, gauge: 28, f: 84, rpm: 16, ne: 34, sl: 2.65 },
+  formula: 'Cylinder needles = Dia x Gauge x 3.1416. In 2x1 rib the dial has half as many, so N (cylinder + dial, before dropping needles) = 1.5 x cylinder needles. Production (kg) = N x (2/3) x SL x F x RPM x 60 x Hours x 1.094 x Efficiency / (1000 x Ne x 840 x 2.2046)'
+});
+
+const interlockProduction = productionCalculator({
+  id: 'interlock', title: 'Interlock Production', factor: 1 / 2, workingLabel: 'Working needles (1/2 of total)',
+  desc: 'How many kg of plain interlock fabric a machine makes in a shift.',
+  intro: 'How many kg of plain interlock fabric will the machine make?',
+  totalMult: 2,
+  def: { dia: 36, gauge: 24, f: 72, rpm: 20, ne: 40, sl: 1.65 },
+  formula: 'Cylinder needles = Dia x Gauge x 3.1416. In interlock the dial has the same number, so N (cylinder + dial) = 2 x cylinder needles. Production (kg) = N x (1/2) x SL x F x RPM x 60 x Hours x 1.094 x Efficiency / (1000 x Ne x 840 x 2.2046)'
+});
+
+// ---- 6. Fleece Production ---------------------------------------------------
+const fleeceProduction = {
+  id: 'fleece',
+  title: 'Fleece Production',
+  desc: 'How many kg of 3-thread fleece a machine makes, and how much of each yarn it uses.',
+  intro: 'How many kg of fleece fabric will the machine make, and how much of each yarn is used?',
+  note: 'For the binder yarn, fill the Ne box OR the Denier box, never both.',
+  sections: [
+    { title: 'Machine', fields: [
+      DIA(30),
+      GAUGE(20),
+      F('f',   'Total feeders (all 3 yarns)', 'Total feeders of all 3 yarns. Divided by 3 automatically', 96),
+      F('rpm', 'Machine speed (RPM)', 'Cylinder revolutions per minute', 20, { unit: 'rpm' }),
+      F('eff', 'Efficiency (%)', 'Default 90. Type another number to change it', 90, { unit: '%' }),
+      F('hrs', 'Running time (hours)', 'Default 8 hours. Type another to change it', 8, { unit: 'hours' })
+    ]},
+    { title: 'Knit (ground / face yarn)', fields: [
+      F('kNe', 'Knit yarn count (Ne)', 'English cotton count', 28),
+      F('kSl', 'Knit stitch length (mm)', 'Yarn length in one loop, in mm', 4.5, { unit: 'mm' })
+    ]},
+    { title: 'Binder (fill Ne OR Denier, not both)', fields: [
+      F('bNe',  'Binder count (Ne)', 'Use this if the binder is a cotton / Ne yarn', '', { clears: 'bDen', ph: 'or use Denier' }),
+      F('bDen', 'Binder count (Denier)', 'Use this if the binder is Denier (e.g. 75D)', 75, { clears: 'bNe', unit: 'D', ph: 'or use Ne' }),
+      F('bSl',  'Binder stitch length (mm)', 'Yarn length in one loop, in mm', 3, { unit: 'mm' })
+    ]},
+    { title: 'Loop (pile yarn)', fields: [
+      F('lNe', 'Loop yarn count (Ne)', 'English cotton count', 16),
+      F('lSl', 'Loop stitch length (mm)', 'Yarn length in one loop, in mm', 2, { unit: 'mm' })
+    ]}
+  ],
+  compute(v) {
+    const eff = pos(v.eff) ? v.eff : 90;
+    const hrs = pos(v.hrs) ? v.hrs : 8;
+    const bn = binderNe(v.bNe, v.bDen);
+    const fac = fleeceFactors(v, bn);
+    const n = cylinderNeedles(v.dia, v.gauge);
+    const ready = pos(n) && pos(v.f) && pos(v.rpm) && fac !== null;
+    const kg = ready
+      ? n * (v.f / 3) * v.rpm * 60 * hrs * 1.094 * (eff / 100) / (1000 * 840 * 2.2046) * fac.sum
+      : null;
+    let level = ready ? 'ready' : 'wait', message = ready ? 'Ready' : 'Fill all the boxes to see the answer';
+    if (bn.both) { level = 'warn'; message = BINDER_WARNING; }
+    const share = (x) => fac ? fmt(x / fac.sum * 100, 2) + '%' : '\u2014';
+    const fx = (x) => fac ? fmt(x, 4) : '\u2014';
+    return {
+      level, message,
+      title: `Fabric produced in ${hrs} ${hrs === 1 ? 'hour' : 'hours'}`,
+      main: { value: kg, d: 2, unit: 'kg' },
+      rows: [
+        { label: 'Production per hour (kg)', value: kg === null ? null : kg / hrs, d: 2 },
+        { label: 'Efficiency used (%)', value: eff, d: 'auto' },
+        { label: 'Running time used (hours)', value: hrs, d: 'auto' },
+        { label: 'Needle number (Dia x Gauge x 3.1416)', value: n, d: 0 },
+        { label: 'Feeders for each yarn (total / 3)', value: pos(v.f) ? v.f / 3 : null, d: 'auto' },
+        { label: 'Binder count used (Ne)', value: bn.value, d: 2 }
+      ],
+      table: {
+        title: 'Fleece utilization',
+        head: ['Yarn', 'Share of fabric', 'Factor (SL / Ne)'],
+        rows: [
+          { cells: ['Knit (ground)', share(fac && fac.fk), fx(fac && fac.fk)] },
+          { cells: ['Binder',        share(fac && fac.fb), fx(fac && fac.fb)] },
+          { cells: ['Loop (pile)',   share(fac && fac.fl), fx(fac && fac.fl)] },
+          { strong: true, cells: ['Total', fac ? '100.00%' : '\u2014', fx(fac && fac.sum)] }
+        ]
+      }
+    };
+  },
+  formula: 'Needle number N = Dia x Gauge x 3.1416. Production (kg) = N x (F/3) x RPM x 60 x Hours x 1.094 x Efficiency / (1000 x 840 x 2.2046) x (SL knit / Ne knit + SL binder / Ne binder + SL loop / Ne loop). Denier is changed to Ne with 5315 / Denier. Share of a yarn = its (SL / Ne) / total of the three.'
+};
+
+// ---- 7. Fleece Yarn Allocation ----------------------------------------------
+const fleeceAllocation = {
+  id: 'allocation',
+  title: 'Fleece Yarn Allocation',
+  desc: 'How much knit, binder and loop yarn to order for a fleece program.',
+  intro: 'How much Knit, Binder and Loop yarn should you order for a fleece program?',
+  note: 'For the binder yarn, fill the Ne box OR the Denier box, never both.',
+  sections: [
+    { title: 'Knit (ground / face yarn)', fields: [
+      F('kNe', 'Knit yarn count (Ne)', 'English cotton count', 28),
+      F('kSl', 'Knit stitch length (mm)', 'Yarn length in one loop, in mm', 4.5, { unit: 'mm' })
+    ]},
+    { title: 'Binder (fill Ne OR Denier, not both)', fields: [
+      F('bNe',  'Binder count (Ne)', 'Use this if the binder is a cotton / Ne yarn', '', { clears: 'bDen', ph: 'or use Denier' }),
+      F('bDen', 'Binder count (Denier)', 'Use this if the binder is Denier (e.g. 75D)', 75, { clears: 'bNe', unit: 'D', ph: 'or use Ne' }),
+      F('bSl',  'Binder stitch length (mm)', 'Yarn length in one loop, in mm', 3, { unit: 'mm' })
+    ]},
+    { title: 'Loop (pile yarn)', fields: [
+      F('lNe', 'Loop yarn count (Ne)', 'English cotton count', 16),
+      F('lSl', 'Loop stitch length (mm)', 'Yarn length in one loop, in mm', 2, { unit: 'mm' })
+    ]},
+    { title: 'Program', fields: [
+      F('qty', 'Program quantity (kg)', 'Total fleece fabric you need to make', 1000, { unit: 'kg' })
+    ]}
+  ],
+  compute(v) {
+    const bn = binderNe(v.bNe, v.bDen);
+    const fac = fleeceFactors(v, bn);
+    const names = ['Knit (ground)', 'Binder', 'Loop (pile)'];
+    const f3 = fac ? [fac.fk, fac.fb, fac.fl] : [null, null, null];
+    const shares = f3.map(x => x === null ? null : x / fac.sum);
+    const ok = pos(v.qty) && fac !== null;
+    const kgs = shares.map(s => (ok && s !== null) ? v.qty * s : null);
+    const lbs = kgs.map(k => k === null ? null : k * 2.2046);
+    const sum = (a) => a.every(x => x !== null) ? a.reduce((p, c) => p + c, 0) : null;
+    let level = ok ? 'ready' : 'wait', message = ok ? 'Ready' : 'Fill all the boxes to see the answer';
+    if (bn.both) { level = 'warn'; message = BINDER_WARNING; }
+    const pct = (s) => s === null ? '\u2014' : fmt(s * 100, 2) + '%';
+    const rows = names.map((n, i) => ({ cells: [n, pct(shares[i]), fmt(kgs[i], 2), fmt(lbs[i], 2)] }));
+    rows.push({ strong: true, cells: ['Total', pct(sum(shares)), fmt(sum(kgs), 2), fmt(sum(lbs), 2)] });
+    return {
+      level, message,
+      title: 'Total yarn to order',
+      main: { value: sum(kgs), d: 2, unit: 'kg' },
+      rows: [{ label: 'Binder count used (Ne)', value: bn.value, d: 2 }],
+      table: { title: 'Yarn to order', head: ['Yarn', 'Share', 'Order (kg)', 'Order (lbs)'], rows }
+    };
+  },
+  formula: 'Each yarn factor = Stitch length / Count (Ne). Share of a yarn = its factor / total of the three factors. Yarn to order = Program quantity x its share. Denier is changed to Ne with 5315 / Denier. 1 kg = 2.2046 lbs.'
+};
+
+// ---- 8. Lycra % ---------------------------------------------------------------
+const lycraPercent = {
+  id: 'lycra',
+  title: 'Lycra %',
+  desc: 'What percentage of the fabric weight is Lycra.',
+  intro: 'What percentage of the fabric weight is Lycra?',
+  note: 'Feeding speeds are read with a Hand Speed Meter on the running yarn.',
+  sections: [{
+    title: null,
+    fields: [
+      F('x', 'Ground yarn count (Ne) [X]', 'Count of the main yarn (cotton / poly)', 24),
+      F('y', 'Lycra count (Denier) [Y]', 'For example 20D, 40D, 70D', 70, { unit: 'D' }),
+      F('p', 'Ground yarn feeding speed (m/min) [p]', 'Read with a Hand Speed Meter', 125.8, { unit: 'm/min' }),
+      F('q', 'Lycra feeding speed (m/min) [q]', 'Read with a Hand Speed Meter', 31.39, { unit: 'm/min' }),
+      F('a', 'Ground yarn feeders running [A]', 'Feeders feeding ground yarn', 84),
+      F('b', 'Lycra feeders running [B]', 'Full feeder Lycra: same as ground feeders', 84)
+    ]
+  }],
+  compute(v) {
+    const ready = [v.x, v.y, v.p, v.q, v.a, v.b].every(pos);
+    const ground = ready ? v.p * 0.5905 * v.a / v.x : null;
+    const lycra = ready ? v.q * v.y * v.b / 9000 : null;
+    const total = ready ? ground + lycra : null;
+    const pct = ready ? lycra / total * 100 : null;
+    return {
+      level: ready ? 'ready' : 'wait',
+      message: ready ? 'Ready' : 'Fill all six boxes to see the answer',
+      title: 'Lycra in the fabric',
+      main: { value: pct, d: 2, unit: '%' },
+      rows: [
+        { label: 'Ground yarn used (g/min)', value: ground, d: 3 },
+        { label: 'Lycra used (g/min)', value: lycra, d: 3 },
+        { label: 'Ground yarn share (%)', value: ready ? 100 - pct : null, d: 2 },
+        { label: 'Total used (g/min)', value: total, d: 3 }
+      ]
+    };
+  },
+  formula: 'Ground yarn = p x 0.5905 x A / X (g/min). Lycra = q x Y x B / 9000 (g/min). Lycra % = Lycra / (Ground yarn + Lycra) x 100.'
+};
+
+// ---- 9. Machine Counter -------------------------------------------------------
+const FABRIC_TYPES = ['S/J', '1x1 Rib', '2x1 Rib', 'Interlock', 'Fleece'];
+const isFleece = (v) => v.type === 'Fleece';
+// Total needles = cylinder needles x this number (dial adds the rest in rib and interlock)
+const NEEDLE_MULT = { 'S/J': 1, '1x1 Rib': 2, '2x1 Rib': 1.5, 'Interlock': 2, 'Fleece': 1 };
+
+const machineCounter = {
+  id: 'counter',
+  title: 'Machine Counter',
+  desc: 'How many machine revolutions are needed to make the required kg of fabric.',
+  intro: 'How many revolutions must the machine turn to make the required kg of fabric?',
+  note: 'Pick the fabric, then fill the boxes shown. No RPM or efficiency is needed here.',
+  sections: [
+    { title: 'Fabric and order', fields: [
+      PICK('type', 'Fabric type', 'Tap and pick the fabric', FABRIC_TYPES, 'S/J'),
+      DIA(34),
+      GAUGE(24),
+      F('f',   'Feeder number (F)', 'Fleece: total feeders of all 3 yarns', 108),
+      F('qty', 'Required quantity (kg)', 'Fabric you want to make', 1000, { unit: 'kg' })
+    ]},
+    { title: 'Yarn', show: v => !isFleece(v), fields: [
+      F('ne', 'Yarn count (Ne)', 'For S/J, rib, interlock', 22),
+      F('sl', 'Stitch length (SL) in mm', 'For S/J, rib, interlock', 2.96, { unit: 'mm' })
+    ]},
+    { title: 'Fleece: knit yarn', show: isFleece, fields: [
+      F('kNe', 'Knit yarn count (Ne)', 'Fleece knit (ground) yarn', 28),
+      F('kSl', 'Knit stitch length (mm)', 'Fleece knit yarn', 4.5, { unit: 'mm' })
+    ]},
+    { title: 'Fleece: binder yarn (fill Ne OR Denier, not both)', show: isFleece, fields: [
+      F('bNe',  'Binder count (Ne)', 'Fill Ne OR Denier, not both', '', { clears: 'bDen', ph: 'or use Denier' }),
+      F('bDen', 'Binder count (Denier)', 'Fill Ne OR Denier, not both', 75, { clears: 'bNe', unit: 'D', ph: 'or use Ne' }),
+      F('bSl',  'Binder stitch length (mm)', 'Fleece binder yarn', 3, { unit: 'mm' })
+    ]},
+    { title: 'Fleece: loop yarn', show: isFleece, fields: [
+      F('lNe', 'Loop yarn count (Ne)', 'Fleece loop (pile) yarn', 16),
+      F('lSl', 'Loop stitch length (mm)', 'Fleece loop yarn', 2, { unit: 'mm' })
+    ]}
+  ],
+  compute(v) {
+    const fleece = isFleece(v);
+    const cyl = cylinderNeedles(v.dia, v.gauge);
+    const n = cyl === null ? null : Math.round(cyl * NEEDLE_MULT[v.type]);     // rib / interlock: cylinder + dial
+    const working = pos(n) ? n * (v.type === '2x1 Rib' ? 2 / 3 : v.type === 'Interlock' ? 1 / 2 : 1) : null;
+    const bn = fleece ? binderNe(v.bNe, v.bDen) : { value: null, both: false };
+    let gramsPerRev = null;                       // fabric made in ONE revolution, in grams
+    if (pos(n) && pos(v.f)) {
+      if (fleece) {
+        const fac = fleeceFactors(v, bn);
+        if (fac) gramsPerRev = n * (v.f / 3) * fac.sum * 1.094 / (840 * 2.2046);
+      } else if (pos(v.ne) && pos(v.sl)) {
+        gramsPerRev = working * v.f * v.sl * 1.094 / (v.ne * 840 * 2.2046);
+      }
+    }
+    const exact = (gramsPerRev !== null && pos(v.qty)) ? v.qty / (gramsPerRev / 1000) : null;
+    const revs = exact === null ? null : Math.ceil(Math.round(exact * 1e6) / 1e6);   // always round UP
+    let level = revs === null ? 'wait' : 'ready';
+    let message = revs === null ? 'Fill all the boxes shown to see the answer' : 'Ready';
+    if (fleece && bn.both) { level = 'warn'; message = BINDER_WARNING; }
+    const rows = [
+      { label: 'Fabric made in 1 revolution (g)', value: gramsPerRev, d: 3 },
+      { label: 'Exact revolutions', value: exact, d: 2 },
+      { label: 'Needles in the cylinder (Dia x Gauge x 3.1416)', value: cyl, d: 0 },
+      { label: 'Total needles (N)', value: n, d: 0 },
+      { label: 'Needles working', value: working, d: 0 }
+    ];
+    if (fleece) rows.push({ label: 'Binder count used (Ne)', value: bn.value, d: 2 });
+    return {
+      level, message,
+      title: 'Machine counter needed',
+      main: { value: revs, d: 0, unit: 'rev' },
+      rows
+    };
+  },
+  formula: 'Cylinder needles = Dia x Gauge x 3.1416. Total needles N = cylinder x 1 (S/J, fleece), x 2 (1x1 rib, interlock) or x 1.5 (2x1 rib). Fabric per revolution (kg) = N x factor x F x SL x 1.094 / (1000 x Ne x 840 x 2.2046). Revolutions = Required kg / Fabric per revolution. Factor: S/J and 1x1 rib = 1, 2x1 rib = 2/3, interlock = 1/2. Fleece: N x (F/3) x (SL/Ne of knit + binder + loop) instead. Efficiency and RPM only change the TIME taken, not the revolutions.'
+};
+
+// ---- 10. Collar Yarn Consumption ----------------------------------------------
+const COLLAR_TYPES = ['Basic collar', 'Scallop collar', 'Lycra collar', 'Lycra binding collar'];
+
+const collarYarn = {
+  id: 'collar',
+  title: 'Collar Yarn Consumption',
+  desc: 'Yarn needed for a flat-bed collar: basic, scallop, Lycra and Lycra binding.',
+  intro: 'How many grams of yarn does one flat-bed collar need (and how many kg for the whole order)?',
+  note: 'Pick the collar type, then fill the boxes. Allowance boxes can stay empty to use the standard values.',
+  sections: [
+    { title: 'Collar and yarn', fields: [
+      PICK('type', 'Collar type', 'Tap and pick. Ripple collar = Basic collar', COLLAR_TYPES, 'Basic collar'),
+      F('ne',  'Yarn count (Ne)', 'Count of ONE yarn, before plying', 26),
+      F('ply', 'Number of ply', 'Yarns twisted together (e.g. 4)', 4, { unit: 'ply' }),
+      F('len', 'Collar length (cm)', 'FINISHED length of the collar', 42, { unit: 'cm' }),
+      F('wid', 'Collar width (cm)', 'FINISHED width of the collar', 10, { unit: 'cm' })
+    ]},
+    { title: 'Machine settings', fields: [
+      F('cpi', 'CPI (courses per inch)', 'Rows of loops in one inch', 28),
+      F('npc', 'Needles per cm', 'Type the PLAIN collar value', 7.1),
+      F('sl',  'Stitch length (mm)', 'Yarn length in one loop, in mm', 4.5, { unit: 'mm' })
+    ]},
+    { title: 'Order and allowances', fields: [
+      F('count', 'Number of collars', 'How many collars you need (default 1)', 1, { unit: 'pcs' }),
+      F('sep',  'Separation allowance (%)', 'Empty = standard: 6% (Basic, Scallop) or 8% (Lycra collars)', '', { unit: '%', ph: 'standard' }),
+      F('loss', 'Process loss (%)', 'Empty = standard: 2% (Lycra collar), 0% for the others', '', { unit: '%', ph: 'standard' })
+    ]}
+  ],
+  compute(v) {
+    const t = v.type;
+    const lycra = (t === 'Lycra collar' || t === 'Lycra binding collar');
+    // Resultant count of the plied yarn (Lycra types add a 70D elastane yarn)
+    const resCount = (pos(v.ne) && pos(v.ply)) ? (lycra ? 1 / (v.ply / v.ne + 1 / 75) : v.ne / v.ply) : null;
+    // Needles per cm, plus a small extra for Lycra collars
+    const npcUsed = pos(v.npc) ? v.npc + (t === 'Lycra collar' ? 0.1 : t === 'Lycra binding collar' ? 0.3 : 0) : null;
+    const sep  = (v.sep  !== null && v.sep  >= 0) ? v.sep  : (lycra ? 8 : 6);
+    const loss = (v.loss !== null && v.loss >= 0) ? v.loss : (t === 'Lycra collar' ? 2 : 0);
+    // Yarn length in one collar (m), on the grey size: length + 3 cm, width + 1.5 cm
+    const yarnLen = (npcUsed !== null && pos(v.len) && pos(v.wid) && pos(v.cpi) && pos(v.sl))
+      ? v.cpi * npcUsed * ((v.len + 3) / 100) * ((v.wid + 1.5) / 100) * v.sl * 2 / (1000 * 0.0254) * 100
+      : null;
+    const weight = (yarnLen !== null && resCount !== null) ? 0.59 / resCount * yarnLen : null;
+    const one = weight === null ? null
+      : weight * (1 + sep / 100) * (1 + loss / 100) * (t === 'Scallop collar' ? (1 - 0.033) : 1);
+    const totalKg = one === null ? null : one * (pos(v.count) ? v.count : 1) / 1000;
+    const gsm = weight === null ? null : weight / (((v.len + 3) / 100) * ((v.wid + 1.5) / 100));
+    const area = (pos(v.len) && pos(v.wid)) ? v.len * v.wid / 12600 * 1000 : null;
+    return {
+      level: one === null ? 'wait' : 'ready',
+      message: one === null ? 'Fill all the boxes (allowances can stay empty)' : 'Ready',
+      title: 'Yarn required for ONE collar',
+      main: { value: one, d: 2, unit: 'g' },
+      rows: [
+        { label: 'Total yarn for all collars (kg)', value: totalKg, d: 3 },
+        { label: 'Collar yarn weight, no allowance (g)', value: weight, d: 2 },
+        { label: 'Resultant count used (Ne)', value: resCount, d: 2 },
+        { label: 'Needles per cm used', value: npcUsed, d: 1 },
+        { label: 'Yarn length in one collar (m)', value: yarnLen, d: 1 },
+        { label: 'Collar GSM (on grey size)', value: gsm, d: 0 },
+        { label: 'Separation allowance used (%)', value: sep, d: 'auto' },
+        { label: 'Process loss used (%)', value: loss, d: 'auto' },
+        { label: 'Quick check: area rule (g)', value: area, d: 2 }
+      ]
+    };
+  },
+  formula: 'Yarn length (m) = CPI x Needles/cm x Grey length x Grey width x SL x 2 / (1000 x 0.0254) x 100, with Grey length = (L + 3) / 100 and Grey width = (W + 1.5) / 100. Collar weight (g) = 0.59 / Resultant count x Yarn length. Yarn required = Weight x (1 + Separation %) x (1 + Process loss %). Lycra: resultant count = 1 / (Ply/Ne + 1/75) for 70D elastane. Scallop collar: minus 3.3%. Area rule: L x W / 12600 kg.'
+};
+
+// The order here is the order shown on the Knitting list.
+const KNITTING_CALCULATORS = [
+  countConversion, sjProduction, rib11Production, rib21Production, interlockProduction,
+  fleeceProduction, fleeceAllocation, lycraPercent, machineCounter, collarYarn
+];
+
+
+/* =========================================================================
+   PART 3  -  DEPARTMENTS
+   A department with calculators opens a list. An empty list = "Coming soon".
+   To add calculators later, write them in PART 2 and put them in the list below.
+   ========================================================================= */
+const DEPARTMENTS = [
+  { id: 'spinning',  name: 'Spinning',  icon: '\uD83E\uDDF5', calculators: [] },
+  { id: 'knitting',  name: 'Knitting',  icon: '\uD83E\uDDF6', calculators: KNITTING_CALCULATORS },
+  { id: 'dyeing',    name: 'Dyeing',    icon: '\uD83C\uDFA8', calculators: [] },
+  { id: 'washing',   name: 'Washing',   icon: '\uD83D\uDCA7', calculators: [] },
+  { id: 'printing',  name: 'Printing',  icon: '\uD83D\uDD8C\uFE0F', calculators: [] },
+  { id: 'finishing', name: 'Finishing', icon: '\u2728',       calculators: [] },
+  { id: 'garments',  name: 'Garments',  icon: '\uD83D\uDC55', calculators: [] }
+];
+
+
+/* =========================================================================
+   PART 4  -  APP ENGINE  (screens, typing, results). No need to edit below.
+   ========================================================================= */
+const app = document.getElementById('app');
+const saved = {};   // what was typed in each calculator, kept while the app stays open
+
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const MARK_SVG = '<svg viewBox="0 0 64 64" class="h-12 w-12 shrink-0" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#FFC400"/><path d="M14 16l9 14 9-14M32 16l9 14 9-14M14 36l9 14 9-14M32 36l9 14 9-14" fill="none" stroke="#0B1F3A" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function show(node, title) {
+  app.replaceChildren(node);
+  document.title = title ? `${title} \u2013 Textile Master Calculator` : 'Textile Master Calculator';
+  window.scrollTo(0, 0);
+}
+
+function screenFrom(html) {
+  const el = document.createElement('div');
+  el.innerHTML = html;
+  return el;
+}
+
+/* ---------- Home: department cards ---------- */
+function renderHome() {
+  const cards = DEPARTMENTS.map(d => {
+    const live = d.calculators.length > 0;
+    const sub = live ? `${d.calculators.length} calculators` : 'Coming soon';
+    return `
+      <a href="#/${d.id}" class="press flex min-h-[84px] items-center gap-4 rounded-2xl border-2 px-4 py-3 ${live ? 'border-ink bg-signal' : 'border-line bg-white'}">
+        <span aria-hidden="true" class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl text-[30px] ${live ? 'bg-white' : 'bg-paper'}">${d.icon}</span>
+        <span class="min-w-0 flex-1">
+          <span class="block font-cond text-[26px] font-extrabold leading-none">${d.name}</span>
+          <span class="mt-1.5 block text-[16px] font-semibold ${live ? 'text-ink' : 'text-slate-600'}">${sub}</span>
+        </span>
+        <span aria-hidden="true" class="text-3xl font-bold">\u203A</span>
+      </a>`;
+  }).join('');
+
+  const screen = screenFrom(`
+    <header class="bg-ink text-white pt-safe">
+      <div class="mx-auto max-w-xl px-safe pb-6 pt-6">
+        <div class="flex items-center gap-3">
+          ${MARK_SVG}
+          <h1 class="font-cond text-[32px] font-extrabold leading-[1.05]">Textile Master Calculator</h1>
+        </div>
+        <p class="mt-4 text-[18px] text-slate-200">Choose a department</p>
+      </div>
+    </header>
+    <main class="mx-auto max-w-xl px-safe pb-safe pt-5">
+      <nav class="space-y-3" aria-label="Departments">${cards}</nav>
+      <details class="mt-6 rounded-2xl border-2 border-line bg-white">
+        <summary class="flex min-h-[56px] items-center justify-between px-4 text-[17px] font-bold">
+          Put this app on your home screen <span aria-hidden="true" class="text-2xl">+</span>
+        </summary>
+        <div class="space-y-3 border-t-2 border-line px-4 py-4 text-[16px] leading-snug text-slate-800">
+          <p><b>Android (Chrome):</b> tap the menu (three dots), then <b>Add to Home screen</b> or <b>Install app</b>.</p>
+          <p><b>iPhone / iPad (Safari):</b> tap the Share button, then <b>Add to Home Screen</b>.</p>
+        </div>
+      </details>
+    </main>`);
+  show(screen, null);
+}
+
+/* ---------- Sticky top bar used on every inner screen ---------- */
+function backBar(href, label, extra) {
+  return `
+    <header class="sticky top-0 z-30 bg-ink text-white shadow-md pt-safe">
+      <div class="mx-auto max-w-xl">
+        <a href="${href}" class="on-dark press flex min-h-[54px] items-center gap-2 px-safe text-[18px] font-bold">
+          <span aria-hidden="true" class="text-[30px] leading-none">\u2039</span><span>${label}</span>
+        </a>
+        ${extra || ''}
+      </div>
+    </header>`;
+}
+
+/* ---------- Department: list of calculators ---------- */
+function renderDepartment(dept) {
+  const items = dept.calculators.map(c => `
+    <a href="#/${dept.id}/${c.id}" class="press flex min-h-[76px] items-center gap-3 rounded-2xl border-2 border-line bg-white px-4 py-3">
+      <span class="min-w-0 flex-1">
+        <span class="block font-cond text-[23px] font-extrabold leading-tight">${esc(c.title)}</span>
+        <span class="mt-1 block text-[16px] leading-snug text-slate-700">${esc(c.desc)}</span>
+      </span>
+      <span aria-hidden="true" class="text-3xl font-bold">\u203A</span>
+    </a>`).join('');
+
+  show(screenFrom(`
+    ${backBar('#/', 'All departments')}
+    <main class="mx-auto max-w-xl px-safe pb-safe pt-5">
+      <h1 class="flex items-center gap-3 font-cond text-[34px] font-extrabold leading-none"><span aria-hidden="true">${dept.icon}</span>${esc(dept.name)}</h1>
+      <p class="mb-4 mt-2 text-[17px] text-slate-700">Tap a calculator to open it.</p>
+      <nav class="space-y-3" aria-label="${esc(dept.name)} calculators">${items}</nav>
+    </main>`), dept.name);
+}
+
+/* ---------- Department with no calculators yet ---------- */
+function renderComingSoon(dept) {
+  show(screenFrom(`
+    ${backBar('#/', 'All departments')}
+    <main class="mx-auto max-w-xl px-safe pb-safe pt-10 text-center">
+      <div aria-hidden="true" class="mx-auto flex h-28 w-28 items-center justify-center rounded-3xl border-2 border-line bg-white text-[56px]">${dept.icon}</div>
+      <h1 class="mt-6 font-cond text-[36px] font-extrabold leading-none">${esc(dept.name)}</h1>
+      <p class="mt-4 inline-block rounded-full bg-signal px-5 py-2 text-[19px] font-bold">Coming soon</p>
+      <p class="mx-auto mt-5 max-w-sm text-[17px] leading-snug text-slate-700">The ${esc(dept.name)} calculators are being prepared. Check back soon.</p>
+      <a href="#/" class="press mt-8 flex min-h-[58px] items-center justify-center rounded-2xl bg-ink px-6 text-[19px] font-bold text-white">Back to departments</a>
+    </main>`), dept.name);
+}
+
+/* ---------- Calculator screen ---------- */
+const BENGALI_DIGITS = /[\u09E6-\u09EF]/g;
+
+// Keeps only digits and one decimal point (also understands Bengali digits).
+function cleanNumber(s) {
+  s = s.replace(BENGALI_DIGITS, d => String.fromCharCode(d.charCodeAt(0) - 0x09E6 + 48));
+  s = s.replace(/[^0-9.]/g, '');
+  const i = s.indexOf('.');
+  if (i !== -1) s = s.slice(0, i + 1) + s.slice(i + 1).replace(/\./g, '');
+  return s;
+}
+
+function defaultsFor(calc) {
+  const o = {};
+  calc.sections.forEach(s => s.fields.forEach(f => { o[f.key] = f.def; }));
+  return o;
+}
+
+function parsedValues(calc, raw) {
+  const o = {};
+  calc.sections.forEach(s => s.fields.forEach(f => { o[f.key] = f.kind === 'select' ? raw[f.key] : num(raw[f.key]); }));
+  return o;
+}
+
+function fieldHTML(calc, f) {
+  const id = `f-${calc.id}-${f.key}`;
+  const control = f.kind === 'select'
+    ? `<div class="field-box"><select id="${id}" data-key="${f.key}" class="h-[58px] text-[21px] font-bold text-ink">
+         ${f.options.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}
+       </select></div>`
+    : `<div class="field-box">
+         <input id="${id}" data-key="${f.key}" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="next"
+                placeholder="${esc(f.ph || '')}" class="tnum h-[58px] min-w-0 flex-1 bg-transparent px-4 text-[26px] font-bold text-ink placeholder:text-[18px] placeholder:font-semibold placeholder:text-slate-500">
+         ${f.unit ? `<span class="shrink-0 pr-1 text-[17px] font-semibold text-slate-600">${esc(f.unit)}</span>` : ''}
+         <button type="button" data-clear="${f.key}" aria-label="Clear ${esc(f.label)}" class="mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[22px] font-bold text-slate-600 active:bg-black/10">\u00D7</button>
+       </div>`;
+  return `
+    <div data-field="${f.key}">
+      <label for="${id}" class="block text-[18px] font-bold leading-tight">${esc(f.label)}</label>
+      ${f.hint ? `<p class="mt-0.5 text-[15px] leading-snug text-slate-600">${esc(f.hint)}</p>` : ''}
+      <div class="mt-2">${control}</div>
+    </div>`;
+}
+
+function renderCalculator(dept, calc) {
+  const savedKey = `${dept.id}/${calc.id}`;
+  const raw = saved[savedKey] || (saved[savedKey] = defaultsFor(calc));
+
+  const sectionsHTML = calc.sections.map((s, i) => `
+    <section data-section="${i}" class="rounded-2xl border-2 border-line bg-white p-4">
+      ${s.title ? `<h2 class="mb-4 font-cond text-[21px] font-extrabold leading-tight">${esc(s.title)}</h2>` : ''}
+      <div class="space-y-5">${s.fields.map(f => fieldHTML(calc, f)).join('')}</div>
+    </section>`).join('');
+
+  const screen = screenFrom(`
+    ${backBar(`#/${dept.id}`, 'Back to Calculator List', '<div id="strip" class="px-safe pb-2.5 pt-0.5" role="status"></div>')}
+    <main class="mx-auto max-w-xl space-y-4 px-safe pb-safe pt-4">
+      <div>
+        <h1 class="font-cond text-[32px] font-extrabold leading-tight">${esc(calc.title)}</h1>
+        <p class="mt-1 text-[17px] leading-snug text-slate-700">${esc(calc.intro)}</p>
+        ${calc.note ? `<p class="mt-1 text-[16px] font-semibold leading-snug text-slate-800">${esc(calc.note)}</p>` : ''}
+      </div>
+      <div id="results" class="space-y-4"></div>
+      ${sectionsHTML}
+      <details class="rounded-2xl border-2 border-line bg-white">
+        <summary class="flex min-h-[54px] items-center justify-between px-4 text-[17px] font-bold">Formula used <span aria-hidden="true" class="text-2xl">+</span></summary>
+        <p class="border-t-2 border-line px-4 py-4 text-[15px] leading-relaxed text-slate-800">${esc(calc.formula)}</p>
+      </details>
+      <button type="button" id="reset" class="press flex min-h-[58px] w-full items-center justify-center rounded-2xl border-2 border-ink bg-white text-[18px] font-bold">Reset to default values</button>
+    </main>`);
+
+  const $ = (sel) => screen.querySelector(sel);
+  const inputOf = (key) => screen.querySelector(`[data-key="${key}"]`);
+  const fieldsFlat = calc.sections.flatMap(s => s.fields);
+
+  function syncClearButtons() {
+    screen.querySelectorAll('[data-clear]').forEach(btn => {
+      const el = inputOf(btn.dataset.clear);
+      btn.classList.toggle('invisible', el.value === '');
+    });
+  }
+
+  function paint(out) {
+    // --- sticky strip (always visible, even with the keyboard open) ---
+    const main = out.main;
+    const hasValue = main && main.value !== null && main.value !== undefined && out.level === 'ready';
+    const strip = $('#strip');
+    if (hasValue) {
+      strip.innerHTML = `<div class="flex items-baseline justify-between gap-3">
+          <span class="min-w-0 truncate text-[15px] text-slate-200">${esc(out.title)}</span>
+          <span class="tnum shrink-0 font-cond text-[28px] font-extrabold leading-none text-signal">${fmt(main.value, main.d)}<span class="ml-1 text-[17px]">${esc(main.unit || '')}</span></span>
+        </div>`;
+    } else {
+      strip.innerHTML = `<p class="truncate text-[16px] font-semibold ${out.level === 'warn' ? 'text-red-300' : 'text-yellow-200'}">${esc(out.message)}</p>`;
+    }
+
+    // --- big result card ---
+    const status = out.level === 'ready'
+      ? '<span class="inline-flex items-center rounded-full bg-emerald-400 px-3 py-1 text-[15px] font-bold text-ink">\u2713 Ready</span>'
+      : out.level === 'warn'
+        ? `<span class="inline-flex rounded-lg bg-red-600 px-3 py-1.5 text-[16px] font-bold leading-snug text-white">\u26A0 ${esc(out.message)}</span>`
+        : `<span class="inline-flex rounded-lg bg-white/15 px-3 py-1.5 text-[16px] font-semibold leading-snug text-yellow-100">${esc(out.message)}</span>`;
+    const bigValue = hasValue
+      ? `${fmt(main.value, main.d)}<span class="ml-2 text-[26px] font-bold text-white">${esc(main.unit || '')}</span>`
+      : '<span class="text-slate-400">\u2014</span>';
+    const rows = (out.rows || []).map(r => `
+      <div class="flex items-baseline justify-between gap-4 py-2.5">
+        <dt class="text-[16px] leading-snug text-slate-200">${esc(r.label)}</dt>
+        <dd class="tnum shrink-0 text-right text-[19px] font-bold">${fmt(r.value, r.d)}</dd>
+      </div>`).join('');
+
+    let tableHTML = '';
+    if (out.table) {
+      const t = out.table;
+      const cell = (c, i, tag) => {
+        const main = (c && typeof c === 'object') ? c.t : c;
+        const sub = (c && typeof c === 'object' && c.s) ? `<span class="block text-[13px] font-medium leading-snug text-slate-600">${esc(c.s)}</span>` : '';
+        const align = i === 0 ? 'text-left' : 'text-right tnum';
+        return `<${tag} class="px-3 py-2.5 align-top ${align}">${esc(main)}${sub}</${tag}>`;
+      };
+      tableHTML = `
+        <section class="overflow-hidden rounded-2xl border-2 border-line bg-white">
+          <h2 class="px-4 pb-2 pt-4 font-cond text-[21px] font-extrabold leading-tight">${esc(t.title)}</h2>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[16px]">
+              <thead><tr class="bg-paper text-[14px] font-bold text-slate-700">${t.head.map((h, i) => `<th scope="col" class="px-3 py-2 ${i === 0 ? 'text-left' : 'text-right'}">${esc(h)}</th>`).join('')}</tr></thead>
+              <tbody>
+                ${t.rows.map(r => `<tr class="border-t border-line ${r.hl ? 'bg-signal/40 font-bold' : ''} ${r.strong ? 'bg-paper font-extrabold' : ''}">${r.cells.map((c, i) => cell(c, i, i === 0 ? 'th' : 'td')).join('')}</tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </section>`;
+    }
+
+    $('#results').innerHTML = `
+      <section class="rounded-2xl bg-ink p-4 text-white shadow-lg">
+        <p class="text-[17px] font-semibold text-slate-200">${esc(out.title)}</p>
+        <p class="tnum mt-1 font-cond text-[56px] font-extrabold leading-none text-signal">${bigValue}</p>
+        <div class="mt-3">${status}</div>
+        ${rows ? `<dl class="mt-3 divide-y divide-white/15 border-t border-white/15">${rows}</dl>` : ''}
+      </section>
+      ${tableHTML}`;
+  }
+
+  function update() {
+    const v = parsedValues(calc, raw);
+    calc.sections.forEach((s, i) => {
+      $(`[data-section="${i}"]`).hidden = s.show ? !s.show(v) : false;
+      s.fields.forEach(f => { $(`[data-field="${f.key}"]`).hidden = f.show ? !f.show(v) : false; });
+    });
+    paint(calc.compute(v));
+  }
+
+  // Put the starting values into the boxes
+  fieldsFlat.forEach(f => { inputOf(f.key).value = raw[f.key]; });
+  syncClearButtons();
+
+  // Typing: results update on every key press
+  screen.addEventListener('input', (e) => {
+    const el = e.target;
+    if (!el.matches('input[data-key]')) return;
+    const f = fieldsFlat.find(x => x.key === el.dataset.key);
+    const before = el.value, after = cleanNumber(before);
+    if (after !== before) {
+      const caret = Math.max(0, (el.selectionStart == null ? before.length : el.selectionStart) - (before.length - after.length));
+      el.value = after;
+      try { el.setSelectionRange(caret, caret); } catch (err) { /* ignore */ }
+    }
+    raw[f.key] = after;
+    if (f.clears && after !== '') { raw[f.clears] = ''; inputOf(f.clears).value = ''; }   // Ne OR Denier, never both
+    syncClearButtons();
+    update();
+  });
+
+  screen.addEventListener('change', (e) => {
+    const el = e.target;
+    if (!el.matches('select[data-key]')) return;
+    raw[el.dataset.key] = el.value;
+    update();
+  });
+
+  // The x button inside a box empties it
+  screen.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-clear]');
+    if (!btn) return;
+    const el = inputOf(btn.dataset.clear);
+    el.value = '';
+    raw[btn.dataset.clear] = '';
+    syncClearButtons();
+    update();
+    el.focus();
+  });
+
+  // Enter / Next key jumps to the next box
+  screen.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.target.matches('input[data-key]')) return;
+    e.preventDefault();
+    const boxes = [...screen.querySelectorAll('input[data-key]')].filter(b => b.offsetParent !== null);
+    const next = boxes[boxes.indexOf(e.target) + 1];
+    if (next) next.focus(); else e.target.blur();
+  });
+
+  $('#reset').addEventListener('click', () => {
+    const d = defaultsFor(calc);
+    Object.assign(raw, d);
+    fieldsFlat.forEach(f => { inputOf(f.key).value = d[f.key]; });
+    syncClearButtons();
+    update();
+  });
+
+  update();
+  show(screen, `${calc.title} \u2013 ${dept.name}`);
+}
+
+/* ---------- Which screen to show (the address after # decides) ---------- */
+function route() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  const dept = DEPARTMENTS.find(d => d.id === parts[0]);
+  if (!dept) return renderHome();
+  if (dept.calculators.length === 0) return renderComingSoon(dept);
+  const calc = parts[1] && dept.calculators.find(c => c.id === parts[1]);
+  return calc ? renderCalculator(dept, calc) : renderDepartment(dept);
+}
+window.addEventListener('hashchange', route);
+route();
+
+// Exposed only so the maths can be tested from the browser console.
+window.TextileApp = { DEPARTMENTS, fmt };
+</script>
+</body>
+</html>
